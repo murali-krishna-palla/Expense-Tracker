@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import API from "../api/api";
 import {
   Wallet,
@@ -26,7 +26,6 @@ function ForgotPassword() {
   const [loading, setLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
   const [success, setSuccess] = useState(false);
-  const navigate = useNavigate();
   const otpRefs = useRef([]);
 
   // Countdown timer for resend

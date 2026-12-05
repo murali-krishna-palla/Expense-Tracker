@@ -36,16 +36,6 @@ function Dashboard() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-
-    if (!token) {
-      navigate("/");
-    } else {
-      fetchData();
-    }
-  }, [navigate, page]);
-
   const fetchData = async () => {
     try {
       const expenseRes = await API.get(
@@ -62,6 +52,16 @@ function Dashboard() {
       setExpenses([]);
     }
   };
+
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      navigate("/");
+    } else {
+      fetchData();
+    }
+  }, [navigate, page]);
 
   const handleDelete = async (id) => {
     try {

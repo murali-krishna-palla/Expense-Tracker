@@ -1,0 +1,192 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# CI/CD pipeline for the Expense Tracker (MERN) app
+#
+#   CI  (every push + every PR to main)
+#     ├─ backend   : install → smoke tests against a real MongoDB container
+#     └─ frontend  : install → lint → production build → upload build artifact
+#
+#   CD  (only on push to main, and only if BOTH CI jobs passed)
+#     ├─ deploy-backend  : trigger Render deploy hook → wait for health check
+#     └─ deploy-frontend : build & deploy to Vercel production with the Vercel CLI
+#
+# Required GitHub secrets (Settings → Secrets and variables → Actions):
+#   RENDER_DEPLOY_HOOK_URL  Render → your service → Settings → Deploy Hook
+#   VERCEL_TOKEN            vercel.com → Account Settings → Tokens
+#   VERCEL_ORG_ID           from .vercel/project.json after `vercel link`
+#   VERCEL_PROJECT_ID       from .vercel/project.json after `vercel link`
+# Optional GitHub variables:
+#   BACKEND_HEALTH_URL      defaults to the current Render URL below
+#   VITE_API_URL            API base URL baked into the frontend build
+# ─────────────────────────────────────────────────────────────────────────────
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # allows a manual "Run workflow" button in the Actions tab
+
+# If you push twice quickly, cancel the older run for the same branch/PR.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+  # ═══════════════════════════ CI: BACKEND ═══════════════════════════
+  backend:
+    name: Backend · test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: expense-tracker-backend
+
+    # A throwaway MongoDB that lives only for this job (no real data touched).
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      MONGO_URI: mongodb://localhost:27017/expense_tracker_ci
+      JWT_SECRET: ci-only-secret
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: expense-tracker-backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run smoke tests
+        run: npm test
+
+  # ═══════════════════════════ CI: FRONTEND ══════════════════════════
+  frontend:
+    name: Frontend · lint & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: expense-tracker-frontend
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: expense-tracker-frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+        env:
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: expense-tracker-frontend/dist
+          retention-days: 7
+
+  # ═══════════════════════════ CD: BACKEND ═══════════════════════════
+  deploy-backend:
+    name: Deploy backend · Render
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check secret is configured
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK_URL secret is not set"; exit 1
+          fi
+
+      - name: Trigger Render deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: curl --fail --silent --show-error -X POST "$HOOK"
+
+      - name: Wait for backend to become healthy
+        env:
+          HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL || 'https://expense-tracker-1-gdke.onrender.com/' }}
+        run: |
+          # Give Render time to start the new build, then poll for up to ~10 min.
+          sleep 60
+          for i in $(seq 1 54); do
+            if curl --fail --silent --max-time 10 "$HEALTH_URL" > /dev/null; then
+              echo "✅ Backend is healthy"; exit 0
+            fi
+            echo "Waiting for backend... ($i)"; sleep 10
+          done
+          echo "::error::Backend did not become healthy in time"; exit 1
+
+  # ═══════════════════════════ CD: FRONTEND ══════════════════════════
+  deploy-frontend:
+    name: Deploy frontend · Vercel
+    needs: [backend, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    # Runs from the repo root: the Vercel project's "Root Directory" setting
+    # (expense-tracker-frontend) tells the CLI where the app lives.
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Check secrets are configured
+        run: |
+          for s in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [ -z "${!s}" ]; then echo "::error::$s secret is not set"; exit 1; fi
+          done
+
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel project settings
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+
+      - name: Build with Vercel
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+
+      - name: Deploy to Vercel production
+        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
