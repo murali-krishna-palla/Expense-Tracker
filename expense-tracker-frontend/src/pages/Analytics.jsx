@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import Layout from "../components/Layout";
 import { useTheme } from "../context/ThemeContext";
 import { PieChart, BarChart3, TrendingUp } from "lucide-react";
+import MonthlyReportButton from "../components/MonthlyReportButton";
 
 import {
   Chart as ChartJS,
@@ -148,13 +149,16 @@ function Analytics() {
   return (
     <Layout>
       {/* Header */}
-      <div className="mb-8 animate-fade-in">
-        <h1 className={`text-2xl sm:text-3xl font-bold ${theme.textPrimary}`}>
-          Analytics
-        </h1>
-        <p className={`${theme.textSecondary} mt-1`}>
-          Visualize your spending patterns
-        </p>
+      <div className="mb-8 flex flex-col gap-4 animate-fade-in sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className={`text-2xl sm:text-3xl font-bold ${theme.textPrimary}`}>
+            Analytics
+          </h1>
+          <p className={`${theme.textSecondary} mt-1`}>
+            Visualize your spending patterns
+          </p>
+        </div>
+        <MonthlyReportButton />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
