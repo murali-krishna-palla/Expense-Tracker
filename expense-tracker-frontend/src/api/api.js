@@ -1,7 +1,9 @@
 import axios from "axios";
 
 const API = axios.create({
-  baseURL: "https://expense-tracker-1-gdke.onrender.com/api"
+  baseURL:
+    import.meta.env.VITE_API_URL ||
+    "https://expense-tracker-1-gdke.onrender.com/api"
 });
 
 API.interceptors.request.use((req) => {
