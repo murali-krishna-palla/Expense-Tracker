@@ -63,7 +63,7 @@ function EditExpense() {
 
       toast.success("Transaction updated!");
       setTimeout(() => navigate("/dashboard"), 500);
-    } catch (err) {
+    } catch {
       toast.error("Update failed");
     } finally {
       setLoading(false);

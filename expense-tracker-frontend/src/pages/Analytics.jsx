@@ -33,15 +33,6 @@ function Analytics() {
   const [categories, setCategories] = useState([]);
   const [monthly, setMonthly] = useState([]);
 
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) {
-      navigate("/");
-    } else {
-      fetchAnalytics();
-    }
-  }, [navigate]);
-
   const fetchAnalytics = async () => {
     try {
       const categoryRes = await API.get("/analytics/category");
@@ -53,6 +44,15 @@ function Analytics() {
       console.log(err);
     }
   };
+
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token) {
+      navigate("/");
+    } else {
+      fetchAnalytics();
+    }
+  }, [navigate]);
 
   const chartColors = [
     "#8b5cf6",
